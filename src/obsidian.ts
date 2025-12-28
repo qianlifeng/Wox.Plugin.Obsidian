@@ -10,6 +10,7 @@ export interface VaultFile {
   path: string
   name: string
   vault: string
+  mtime: number
 }
 
 let api: PublicAPI
@@ -65,15 +66,101 @@ async function indexVaults(ctx: Context) {
   for (const vaultPath of vaults) {
     const filesInVault = await getFilesRecursive(vaultPath)
     for (const file of filesInVault) {
+      const stat = await fs.stat(file)
       files.push({
         path: file,
         name: path.basename(file),
-        vault: path.basename(vaultPath)
+        vault: path.basename(vaultPath),
+        mtime: stat.mtimeMs
       })
     }
   }
 
   await api.Log(ctx, "Info", `Indexed ${files.length} files`)
+}
+
+async function buildMarkdownPreview(file: VaultFile): Promise<WoxPreview> {
+  try {
+    const ext = path.extname(file.path).toLowerCase()
+    const imageExts = new Set([".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".tiff", ".heic", ".ico"])
+    if (imageExts.has(ext)) {
+      return {
+        PreviewType: "image",
+        PreviewData: `absolute:${file.path}`,
+        PreviewProperties: {}
+      } as WoxPreview
+    }
+
+    if (ext === ".pdf") {
+      return {
+        PreviewType: "file",
+        PreviewData: file.path,
+        PreviewProperties: {}
+      } as WoxPreview
+    }
+
+    if (ext === ".md") {
+      const raw = await fs.readFile(file.path, "utf8")
+      const baseDir = path.dirname(file.path)
+
+      // parse front-matter
+      let body = raw
+      const previewProps: Record<string, string> = {}
+      const fmMatch = raw.match(/^---\s*[\r\n]+([\s\S]*?)\r?\n---\s*[\r\n]?/)
+      if (fmMatch) {
+        const fmText = fmMatch[1]
+        body = raw.slice(fmMatch[0].length)
+        for (const line of fmText.split(/\r?\n/)) {
+          const trimmed = line.trim()
+          if (!trimmed || trimmed.startsWith("#")) continue
+          const parts = trimmed.split(/:(.+)/)
+          if (parts.length >= 2) {
+            const key = parts[0].trim()
+            const value = parts[1].trim().replace(/^"|"$/g, "")
+            if (key.toLowerCase() === "title") continue
+
+            previewProps[key] = value
+          }
+        }
+      }
+
+      const toAbsolute = (p: string) => {
+        if (p.startsWith("http://") || p.startsWith("https://") || p.startsWith("file://")) return p
+        if (path.isAbsolute(p)) return p
+        return path.resolve(baseDir, p)
+      }
+
+      const obsidianConverted = body.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, name: string, alt?: string) => {
+        const match = files.find(f => f.name === name || f.path.endsWith("/" + name) || f.path.endsWith(name))
+        const abs = match ? match.path : toAbsolute(name)
+        return `![${alt ?? name}](${abs})`
+      })
+
+      const converted = obsidianConverted.replace(/!\[[^\]]*\]\(([^)]+?)(?:\s+"[^"]*")?\)/g, (m: string, link: string) => {
+        const trimmedLink = link.trim()
+        const abs = toAbsolute(trimmedLink)
+        return m.replace(`(${trimmedLink}`, `(${abs}`)
+      })
+
+      return {
+        PreviewType: "markdown",
+        PreviewData: converted,
+        PreviewProperties: previewProps
+      } as WoxPreview
+    }
+
+    return {
+      PreviewType: "file",
+      PreviewData: `${file.path}`,
+      PreviewProperties: {}
+    } as WoxPreview
+  } catch {
+    return {
+      PreviewType: "file",
+      PreviewData: `${file.path}`,
+      PreviewProperties: {}
+    } as WoxPreview
+  }
 }
 
 export const obsidian = {
@@ -82,33 +169,62 @@ export const obsidian = {
     await indexVaults(ctx)
   },
   query: async (ctx: Context, query: Query): Promise<Result[]> => {
+    let matchedFiles: VaultFile[] = []
+
     if (query.Search === "") {
-      return []
+      // return recently edited files
+      matchedFiles = files
+        .filter(file => file.name.toLowerCase().endsWith(".md"))
+        .sort((a, b) => b.mtime - a.mtime)
+        .slice(0, 10)
+    } else {
+      // search and filter files
+      for (const file of files) {
+        const matchResult = PinyinMatch.match(file.name, query.Search)
+        if (matchResult !== false) {
+          matchedFiles.push(file)
+        }
+      }
     }
 
     const results: Result[] = []
-    for (const file of files) {
-      const matchResult = PinyinMatch.match(file.name, query.Search)
-      if (matchResult === false) {
-        continue
-      }
-
+    for (const file of matchedFiles) {
       results.push({
         Title: file.name,
-        SubTitle: file.path,
+        SubTitle: new Date(file.mtime).toLocaleString(),
         Icon: { ImageType: "relative", ImageData: "images/app.png" } as WoxImage,
-        Preview: {
-          PreviewType: "file",
-          PreviewData: `${file.path}`,
-          PreviewProperties: {}
-        } as WoxPreview,
+        Preview: await buildMarkdownPreview(file),
+        Tails: [
+          {
+            Type: "text",
+            Text: path.basename(path.dirname(file.path))
+          }
+        ],
         Actions: [
           {
             Name: "Open",
+            Icon: { ImageType: "emoji", ImageData: "▶️" } as WoxImage,
             Action: async () => {
               const url = `obsidian://open?vault=${encodeURIComponent(file.vault)}&file=${encodeURIComponent(file.name)}`
               await api.Log(ctx, "Info", `Opening ${url}`)
               await open(url)
+            }
+          },
+          {
+            Name: "Open Containing Folder",
+            Icon: { ImageType: "emoji", ImageData: "📁" } as WoxImage,
+            Action: async () => {
+              const folderPath = path.dirname(file.path)
+              await api.Log(ctx, "Info", `Opening folder ${folderPath}`)
+              await open(folderPath)
+            }
+          },
+          {
+            Name: "Copy File Path",
+            Icon: { ImageType: "emoji", ImageData: "📋" } as WoxImage,
+            Action: async () => {
+              await api.Log(ctx, "Info", `Copying file path ${file.path} to clipboard`)
+              await api.Copy(ctx, { type: "text", text: file.path })
             }
           }
         ]
