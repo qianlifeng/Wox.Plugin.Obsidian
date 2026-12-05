@@ -1,0 +1,20 @@
+[package]
+name = "wox-plugin-obsidian"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+name = "wox_plugin_obsidian"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wox-plugin = { path = "../Wox/wox.plugin.rust" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

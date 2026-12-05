@@ -3,23 +3,119 @@
   "TriggerKeywords": [
     "ob"
   ],
-  "Name": "Obsidian",
-  "Description": "Wox plugin to manage obsidian vaults",
+  "Name": "i18n:plugin_name",
+  "Description": "i18n:plugin_description",
   "Author": "qianlifeng",
-  "Version": "0.0.5",
-  "MinWoxVersion": "2.0.0",
-  "Runtime": "nodejs",
+  "Version": "1.0.0",
+  "MinWoxVersion": "2.5.2",
+  "Runtime": "WASM",
   "Website": "https://github.com/qianlifeng/Wox.Plugin.Obsidian",
-  "Entry": "index.js",
+  "Entry": "wox_plugin_obsidian.wasm",
   "Icon": "relative:images/app.png",
   "SupportedOS": [
     "windows",
-    "darwin"
+    "darwin",
+    "linux"
+  ],
+  "Lifecycle": {
+    "Mode": "on_demand"
+  },
+  "Permissions": {
+    "AllowCustomFilesystem": true,
+    "URLSchemes": [
+      "obsidian"
+    ],
+    "Capabilities": [
+      "filesystem_read",
+      "open_folder",
+      "clipboard",
+      "open_url"
+    ]
+  },
+  "Commands": [
+    {
+      "Command": "refresh",
+      "Description": "i18n:cmd_refresh_description"
+    }
   ],
   "Features": [
     {
-      "Name": "resultPreviewWidthRatio",
-      "Value": "0.3"
+      "Name": "mru",
+      "Params": {
+        "HashBy": "identityKey"
+      }
+    }
+  ],
+  "I18n": {
+    "en_US": {
+      "plugin_name": "Obsidian",
+      "plugin_description": "Search and open notes in your Obsidian vaults",
+      "cmd_refresh_description": "Re-detect and re-index Obsidian vaults",
+      "vault_list": "Vault Directories",
+      "vault_list_tooltip": "Obsidian vault directories to index (in addition to auto-detected vaults)",
+      "vault_path": "Vault Path",
+      "disabled": "Disabled",
+      "setup_title": "Auto-detect Obsidian Vaults",
+      "setup_subtitle": "Grant read access to Obsidian config to discover vaults automatically, or add folders in Settings",
+      "setup_action": "Detect Vaults",
+      "refresh_title": "Refresh Obsidian Vaults",
+      "refresh_subtitle": "Re-scan Obsidian config and re-index all authorized vaults",
+      "refresh_action": "Refresh Now",
+      "no_vaults_found": "No Obsidian vaults found or approved. Add vault folders in plugin settings.",
+      "refreshed_count": "Indexed %d notes across %d vault(s)",
+      "no_results": "No notes found",
+      "no_results_subtitle": "No notes matching \"%s\"",
+      "open_note": "Open in Obsidian",
+      "open_containing_folder": "Open Containing Folder",
+      "copy_file_path": "Copy File Path"
+    },
+    "zh_CN": {
+      "plugin_name": "Obsidian",
+      "plugin_description": "快速搜索并打开 Obsidian 笔记库中的笔记",
+      "cmd_refresh_description": "重新检测并索引 Obsidian 笔记库",
+      "vault_list": "笔记库目录",
+      "vault_list_tooltip": "配置要索引的 Obsidian 笔记库目录（与自动检测到的目录合并）",
+      "vault_path": "笔记库路径",
+      "disabled": "禁用",
+      "setup_title": "自动检测 Obsidian 笔记库",
+      "setup_subtitle": "授权读取 Obsidian 配置文件以自动发现笔记库，或在插件设置中手动添加目录",
+      "setup_action": "检测笔记库",
+      "refresh_title": "刷新 Obsidian 笔记库",
+      "refresh_subtitle": "重新扫描 Obsidian 配置并重建所有已授权笔记库的索引",
+      "refresh_action": "立即刷新",
+      "no_vaults_found": "未找到或未授权任何 Obsidian 笔记库，请在插件设置中添加目录。",
+      "refreshed_count": "已索引 %d 个笔记（共 %d 个笔记库）",
+      "no_results": "未找到笔记",
+      "no_results_subtitle": "没有匹配 \"%s\" 的笔记",
+      "open_note": "在 Obsidian 中打开",
+      "open_containing_folder": "打开所在文件夹",
+      "copy_file_path": "复制文件路径"
+    }
+  },
+  "SettingDefinitions": [
+    {
+      "Type": "table",
+      "IsPlatformSpecific": true,
+      "Value": {
+        "Key": "vaults",
+        "DefaultValue": "[]",
+        "Title": "i18n:vault_list",
+        "Tooltip": "i18n:vault_list_tooltip",
+        "Columns": [
+          {
+            "Label": "i18n:vault_path",
+            "Key": "dirPath",
+            "Type": "dirPath",
+            "Width": 360
+          },
+          {
+            "Label": "i18n:disabled",
+            "Key": "disabled",
+            "Type": "checkbox",
+            "Width": 80
+          }
+        ]
+      }
     }
   ]
 }
