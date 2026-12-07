@@ -28,7 +28,7 @@
     "Capabilities": [
       "filesystem_read",
       "open_folder",
-      "clipboard",
+      "clipboard_write",
       "open_url"
     ]
   },

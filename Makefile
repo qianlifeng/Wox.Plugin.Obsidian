@@ -1,6 +1,6 @@
 .PHONY: help clean test build package
 
-PLUGIN_NAME := Obsidian
+PLUGIN_NAME := obsidian
 WASM_TARGET := wasm32-wasip1
 WASM_OUT := target/$(WASM_TARGET)/release/wox_plugin_obsidian.wasm
 DIST_DIR := dist
@@ -10,11 +10,11 @@ help:
 	@echo "Available commands:"
 	@echo "  make test    - Run Rust unit tests"
 	@echo "  make build   - Build wasm32-wasip1 release binary"
-	@echo "  make package - Build and package Wox.Plugin.$(PLUGIN_NAME).wox"
+	@echo "  make package - Build and package wox.plugin.$(PLUGIN_NAME).wox"
 	@echo "  make clean   - Remove build artifacts"
 
 clean:
-	rm -rf $(DIST_DIR) target Wox.Plugin.$(PLUGIN_NAME).wox
+	rm -rf $(DIST_DIR) target wox.plugin.$(PLUGIN_NAME).wox
 
 test:
 	$(CARGO) test
@@ -28,6 +28,6 @@ build:
 	cp images/* $(DIST_DIR)/images/
 
 package: build
-	rm -f Wox.Plugin.$(PLUGIN_NAME).wox
-	cd $(DIST_DIR) && zip -r ../Wox.Plugin.$(PLUGIN_NAME).wox .
+	rm -f wox.plugin.$(PLUGIN_NAME).wox
+	cd $(DIST_DIR) && zip -r ../wox.plugin.$(PLUGIN_NAME).wox .
 	rm -rf $(DIST_DIR)
