@@ -8,7 +8,7 @@ name = "wox_plugin_obsidian"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-wox-plugin = { path = "../Wox/wox.plugin.rust" }
+wox-plugin = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
