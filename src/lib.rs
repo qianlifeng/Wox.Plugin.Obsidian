@@ -5,8 +5,9 @@ use wox_plugin::{
     export_wox_plugin, Context, CopyParams, FilesystemPermissionRequestOption, InitParams,
     ListDirOption, ListFilesystemPermissionsOption, LogLevel, MatchStringsOption, OpenFolderOption,
     OpenUrlOption, PluginResult, Query, QueryLayout, QueryResponse, QueryResult,
-    QueryResultTail, ReadFileOption, RefreshQueryParam, ShowToastMsgOption,
-    StatPathOption, WoxApi, WoxImage, WoxPlugin, WoxPreview, WoxPreviewTag, WoxPreviewType,
+    QueryResultRestore, QueryResultTail, ReadFileOption, RefreshQueryParam,
+    RestoreQueryResultRequest, ShowToastMsgOption, StatPathOption, WoxApi, WoxImage, WoxPlugin,
+    WoxPreview, WoxPreviewTag, WoxPreviewType,
 };
 
 const OPEN_ICON_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-9 9"/><path d="M13 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-7"/></svg>"#;
@@ -650,13 +651,42 @@ fn build_file_result(
         }
     }
 
+    let restore_data = HashMap::from([("path".to_string(), file.path.clone())]);
+
     QueryResult::new(&file.name)
         .with_subtitle(format_mod_time(file.mod_time_unix))
         .with_icon(app_icon())
         .with_identity_key(format!("obsidian:{}", file.path))
+        .with_restore(QueryResultRestore::new().with_data(restore_data))
         .with_preview(build_preview(ctx, api, file, all_files))
         .with_tails(tails)
         .with_actions(vec![open_action, folder_action, copy_action])
+}
+
+fn build_refresh_result(
+    ctx: &Context,
+    api: &WoxApi,
+    state: &Arc<Mutex<ObsidianState>>,
+) -> QueryResult {
+    let state_clone = Arc::clone(state);
+    let mut action = api.action(ctx, "i18n:refresh_action", move |cb_ctx, cb_api, _| {
+        auto_detect_and_index(cb_ctx, cb_api, &state_clone);
+    });
+    action.is_default = true;
+    action.prevent_hide_after_action = true;
+    action.icon = WoxImage::svg(EXECUTE_ICON_SVG);
+
+    let restore_data = HashMap::from([("command".to_string(), "refresh".to_string())]);
+    QueryResult::new("i18n:refresh_title")
+        .with_subtitle("i18n:refresh_subtitle")
+        .with_icon(app_icon())
+        .with_identity_key("obsidian:command:refresh")
+        .with_restore(
+            QueryResultRestore::new()
+                .with_data(restore_data)
+                .with_exclude_from_homepage(true),
+        )
+        .with_actions(vec![action])
 }
 
 fn default_layout() -> QueryLayout {
@@ -675,42 +705,58 @@ impl WoxPlugin for ObsidianPlugin {
             }
         });
 
-        let state_for_mru = Arc::clone(&self.state);
-        api.on_mru_restore(ctx, move |cb_ctx, cb_api, mru| {
-            let path = mru.context_data.get("path")?.clone();
-            let guard = state_for_mru.lock().unwrap();
-            let file = guard.files.iter().find(|f| f.path == path)?.clone();
-            let all_files = guard.files.clone();
-            let multiple_vaults = guard.indexed_vaults.len() > 1;
-            drop(guard);
-            Some(build_file_result(
-                cb_ctx,
-                cb_api,
-                &file,
-                &all_files,
-                multiple_vaults,
-            ))
-        });
-
         Ok(())
+    }
+
+    fn restore_query_result(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        request: RestoreQueryResultRequest,
+    ) -> PluginResult<Option<QueryResult>> {
+        let is_refresh = request
+            .data
+            .get("command")
+            .is_some_and(|c| c == "refresh")
+            || request.identity_key == "obsidian:command:refresh";
+        if is_refresh {
+            return Ok(Some(build_refresh_result(ctx, api, &self.state)));
+        }
+
+        let path = request
+            .data
+            .get("path")
+            .map(|s| s.as_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| request.identity_key.strip_prefix("obsidian:"))
+            .unwrap_or("");
+        if path.is_empty() {
+            return Ok(None);
+        }
+
+        let guard = self.state.lock().unwrap();
+        let Some(file) = guard.files.iter().find(|f| f.path == path).cloned() else {
+            return Ok(None);
+        };
+        let all_files = guard.files.clone();
+        let multiple_vaults = guard.indexed_vaults.len() > 1;
+        drop(guard);
+
+        Ok(Some(build_file_result(
+            ctx,
+            api,
+            &file,
+            &all_files,
+            multiple_vaults,
+        )))
     }
 
     fn query(&mut self, ctx: &Context, api: &WoxApi, query: Query) -> PluginResult<QueryResponse> {
         if query.command == "refresh" {
-            let state_clone = Arc::clone(&self.state);
-            let mut action = api.action(ctx, "i18n:refresh_action", move |cb_ctx, cb_api, _| {
-                auto_detect_and_index(cb_ctx, cb_api, &state_clone);
-            });
-            action.is_default = true;
-            action.prevent_hide_after_action = true;
-            action.icon = WoxImage::svg(EXECUTE_ICON_SVG);
-            return Ok(QueryResponse::from_results(vec![
-                QueryResult::new("i18n:refresh_title")
-                    .with_subtitle("i18n:refresh_subtitle")
-                    .with_icon(app_icon())
-                    .with_actions(vec![action]),
-            ])
-            .with_layout(default_layout()));
+            return Ok(
+                QueryResponse::from_results(vec![build_refresh_result(ctx, api, &self.state)])
+                    .with_layout(default_layout()),
+            );
         }
 
         let (has_vaults, all_files, multiple_vaults) = {

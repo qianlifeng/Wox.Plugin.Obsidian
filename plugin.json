@@ -38,14 +38,6 @@
       "Description": "i18n:cmd_refresh_description"
     }
   ],
-  "Features": [
-    {
-      "Name": "mru",
-      "Params": {
-        "HashBy": "identityKey"
-      }
-    }
-  ],
   "I18n": {
     "en_US": {
       "plugin_name": "Obsidian",
