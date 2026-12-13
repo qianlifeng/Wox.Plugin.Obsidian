@@ -1,13 +1,16 @@
+mod widget;
+
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use wox_plugin::{
-    export_wox_plugin, Context, CopyParams, FilesystemPermissionRequestOption, InitParams,
-    ListDirOption, ListFilesystemPermissionsOption, LogLevel, MatchStringsOption, OpenFolderOption,
-    OpenUrlOption, PluginResult, Query, QueryLayout, QueryResponse, QueryResult,
-    QueryResultRestore, QueryResultTail, ReadFileOption, RefreshQueryParam,
-    RestoreQueryResultRequest, ShowToastMsgOption, StatPathOption, WoxApi, WoxImage, WoxPlugin,
-    WoxPreview, WoxPreviewTag, WoxPreviewType,
+    export_wox_plugin, Context, CopyParams, FilesystemPermissionRequestOption,
+    GetWidgetSnapshotsOption, GetWidgetSnapshotsResult, InitParams, ListDirOption,
+    ListFilesystemPermissionsOption, LogLevel, MatchStringsOption, OpenFolderOption, OpenUrlOption,
+    PluginResult, Query, QueryLayout, QueryResponse, QueryResult, QueryResultRestore,
+    QueryResultTail, ReadFileOption, RefreshQueryParam, RestoreQueryResultRequest,
+    RunWidgetActionOption, RunWidgetActionResult, ShowToastMsgOption, StatPathOption, WoxApi,
+    WoxImage, WoxPlugin, WoxPreview, WoxPreviewTag, WoxPreviewType,
 };
 
 const OPEN_ICON_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-9 9"/><path d="M13 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-7"/></svg>"#;
@@ -836,6 +839,24 @@ impl WoxPlugin for ObsidianPlugin {
             .collect();
 
         Ok(QueryResponse::from_results(results).with_layout(default_layout()))
+    }
+
+    fn get_widget_snapshots(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        option: GetWidgetSnapshotsOption,
+    ) -> PluginResult<GetWidgetSnapshotsResult> {
+        widget::snapshots(&self.state, ctx, api, option)
+    }
+
+    fn run_widget_action(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        option: RunWidgetActionOption,
+    ) -> PluginResult<RunWidgetActionResult> {
+        widget::widget_action(&self.state, ctx, api, option)
     }
 }
 

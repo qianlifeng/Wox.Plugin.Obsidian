@@ -6,7 +6,7 @@
   "Name": "i18n:plugin_name",
   "Description": "i18n:plugin_description",
   "Author": "qianlifeng",
-  "Version": "1.0.0",
+  "Version": "1.1.0",
   "MinWoxVersion": "2.5.2",
   "Runtime": "WASM",
   "Website": "https://github.com/qianlifeng/Wox.Plugin.Obsidian",
@@ -38,6 +38,27 @@
       "Description": "i18n:cmd_refresh_description"
     }
   ],
+  "Widgets": [
+    {
+      "Id": "recent-notes",
+      "Name": "i18n:widget_recent_notes_name",
+      "Description": "i18n:widget_recent_notes_description",
+      "Template": "list",
+      "Title": "i18n:widget_recent_notes_name",
+      "TitleIcon": "relative:images/app.png",
+      "SettingDefinitions": [
+        {
+          "Type": "textbox",
+          "Value": {
+            "Key": "vault",
+            "Label": "i18n:widget_vault_label",
+            "Tooltip": "i18n:widget_vault_tooltip",
+            "DefaultValue": ""
+          }
+        }
+      ]
+    }
+  ],
   "I18n": {
     "en_US": {
       "plugin_name": "Obsidian",
@@ -59,7 +80,16 @@
       "no_results_subtitle": "No notes matching \"%s\"",
       "open_note": "Open in Obsidian",
       "open_containing_folder": "Open Containing Folder",
-      "copy_file_path": "Copy File Path"
+      "copy_file_path": "Copy File Path",
+      "widget_recent_notes_name": "Recent Obsidian Notes",
+      "widget_recent_notes_description": "Show recently modified Markdown notes from your Obsidian vaults",
+      "widget_vault_label": "Vault filter (optional)",
+      "widget_vault_tooltip": "Limit to a single vault name; leave empty to include all vaults",
+      "widget_empty_no_vaults": "No Obsidian vaults indexed",
+      "widget_empty_no_vaults_subtitle": "Detect Obsidian vaults or add folders in Settings",
+      "widget_empty_no_notes": "No recent notes",
+      "widget_empty_no_notes_subtitle": "Create or edit Markdown notes in your vault",
+      "widget_open_note": "Open {title}"
     },
     "zh_CN": {
       "plugin_name": "Obsidian",
@@ -81,7 +111,16 @@
       "no_results_subtitle": "没有匹配 \"%s\" 的笔记",
       "open_note": "在 Obsidian 中打开",
       "open_containing_folder": "打开所在文件夹",
-      "copy_file_path": "复制文件路径"
+      "copy_file_path": "复制文件路径",
+      "widget_recent_notes_name": "Obsidian 最近笔记",
+      "widget_recent_notes_description": "显示 Obsidian 笔记库中最近修改的 Markdown 笔记",
+      "widget_vault_label": "笔记库筛选（可选）",
+      "widget_vault_tooltip": "输入笔记库名称进行筛选，留空则显示全部笔记库",
+      "widget_empty_no_vaults": "尚未索引 Obsidian 笔记库",
+      "widget_empty_no_vaults_subtitle": "自动检测笔记库或在插件设置中添加目录",
+      "widget_empty_no_notes": "暂无最近笔记",
+      "widget_empty_no_notes_subtitle": "在笔记库中创建或编辑 Markdown 笔记后会显示在这里",
+      "widget_open_note": "打开 {title}"
     }
   },
   "SettingDefinitions": [
