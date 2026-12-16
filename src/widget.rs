@@ -1,7 +1,8 @@
-use crate::{
-    auto_detect_and_index, format_mod_time, percent_encode, reindex_vaults, ObsidianState,
-    VaultFile,
+use crate::vault::{
+    auto_detect_and_index, format_mod_time, is_markdown_path, percent_encode, reindex_vaults,
+    strip_md_extension, ObsidianState, VaultFile,
 };
+use crate::window::{open_note_window, ObsidianWindows, OpenAction};
 use std::sync::{Arc, Mutex};
 use wox_plugin::{
     Context, GetWidgetSnapshotsOption, GetWidgetSnapshotsResult, OpenUrlOption, PluginResult,
@@ -13,14 +14,6 @@ pub const RECENT_NOTES_WIDGET_ID: &str = "recent-notes";
 const ACTION_DETECT: &str = "detect";
 const MAX_ITEMS: usize = 12;
 
-fn strip_md_extension(name: &str) -> &str {
-    if name.len() > 3 && name[name.len() - 3..].eq_ignore_ascii_case(".md") {
-        &name[..name.len() - 3]
-    } else {
-        name
-    }
-}
-
 fn short_mod_date(mod_time_unix: i64) -> String {
     let full = format_mod_time(mod_time_unix);
     full.split_whitespace().next().unwrap_or(&full).to_string()
@@ -28,11 +21,11 @@ fn short_mod_date(mod_time_unix: i64) -> String {
 
 fn build_recent_notes_card(
     files: &[VaultFile],
-    indexed_vaults: &[String],
+    vault_count: usize,
     vault_filter: &str,
     open_label: &str,
 ) -> WidgetSnapshot {
-    if indexed_vaults.is_empty() {
+    if vault_count == 0 {
         return WidgetSnapshot {
             items: Some(Vec::new()),
             empty_state: Some(WidgetEmptyState {
@@ -51,10 +44,10 @@ fn build_recent_notes_card(
     }
 
     let filter = vault_filter.trim();
-    let multiple_vaults = indexed_vaults.len() > 1 && filter.is_empty();
+    let multiple_vaults = vault_count > 1 && filter.is_empty();
     let mut md_files: Vec<&VaultFile> = files
         .iter()
-        .filter(|f| f.name.to_ascii_lowercase().ends_with(".md"))
+        .filter(|f| is_markdown_path(&f.path))
         .filter(|f| filter.is_empty() || f.vault.eq_ignore_ascii_case(filter))
         .collect();
     md_files.sort_by(|a, b| {
@@ -97,7 +90,7 @@ fn build_recent_notes_card(
         actions.push(WidgetAction {
             id: action_id,
             title: open_label.replace("{title}", &display_title),
-            toolbar_title: Some("i18n:open_note".into()),
+            toolbar_title: Some("i18n:open_in_editor".into()),
             search_aliases: Some(vec![format!("Open {display_title}")]),
         });
     }
@@ -131,14 +124,14 @@ pub(crate) fn snapshots(
         return Ok(GetWidgetSnapshotsResult::default());
     }
 
-    let should_reindex = manual || state.lock().unwrap().indexed_vaults.is_empty();
+    let should_reindex = manual || state.lock().unwrap().vaults.is_empty();
     if should_reindex {
         reindex_vaults(ctx, api, state);
     }
 
-    let (files, vaults) = {
+    let (files, vault_count) = {
         let guard = state.lock().unwrap();
-        (guard.files.clone(), guard.indexed_vaults.clone())
+        (guard.files.clone(), guard.vaults.len())
     };
     let open_label = {
         let val = api.get_translation(ctx, "widget_open_note");
@@ -153,7 +146,7 @@ pub(crate) fn snapshots(
         .into_iter()
         .map(|req| {
             let filter = req.settings.get("vault").map(String::as_str).unwrap_or("");
-            let mut card = build_recent_notes_card(&files, &vaults, filter, &open_label);
+            let mut card = build_recent_notes_card(&files, vault_count, filter, &open_label);
             card.instance_id = req.instance_id;
             card
         })
@@ -163,6 +156,7 @@ pub(crate) fn snapshots(
 }
 
 pub(crate) fn widget_action(
+    windows: &Arc<Mutex<ObsidianWindows>>,
     state: &Arc<Mutex<ObsidianState>>,
     ctx: &Context,
     api: &WoxApi,
@@ -200,6 +194,13 @@ pub(crate) fn widget_action(
         return Ok(RunWidgetActionResult { success: false });
     };
 
+    let open_mode = api.get_setting(ctx, "defaultOpenMode");
+    if open_mode != "obsidian" && is_markdown_path(&file.path) {
+        if open_note_window(windows, state, ctx, api, file.clone(), OpenAction::None).is_ok() {
+            return Ok(RunWidgetActionResult { success: true });
+        }
+    }
+
     let url = format!(
         "obsidian://open?vault={}&file={}",
         percent_encode(&file.vault),
@@ -235,9 +236,8 @@ mod tests {
             sample_file("Personal", "new.md", 1_700_100_000),
             sample_file("Work", "pic.png", 1_700_200_000),
         ];
-        let vaults = vec!["/Work".into(), "/Personal".into()];
 
-        let all = build_recent_notes_card(&files, &vaults, "", "Open {title}");
+        let all = build_recent_notes_card(&files, 2, "", "Open {title}");
         let titles: Vec<&str> = all
             .items
             .as_ref()
@@ -247,7 +247,7 @@ mod tests {
             .collect();
         assert_eq!(titles, vec!["new", "old"]);
 
-        let work_only = build_recent_notes_card(&files, &vaults, "work", "Open {title}");
+        let work_only = build_recent_notes_card(&files, 2, "work", "Open {title}");
         let work_items = work_only.items.unwrap();
         assert_eq!(work_items.len(), 1);
         assert_eq!(work_items[0].title, "old");
@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn empty_vaults_offers_detect_card_action() {
-        let card = build_recent_notes_card(&[], &[], "", "Open {title}");
+        let card = build_recent_notes_card(&[], 0, "", "Open {title}");
         assert!(card.items.unwrap().is_empty());
         assert_eq!(
             card.card_action_ids.as_deref(),
