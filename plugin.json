@@ -7,7 +7,7 @@
   "Description": "i18n:plugin_description",
   "Author": "qianlifeng",
   "Version": "1.2.0",
-  "MinWoxVersion": "2.5.2",
+  "MinWoxVersion": "2.5.3",
   "Runtime": "WASM",
   "Website": "https://github.com/qianlifeng/Wox.Plugin.Obsidian",
   "Entry": "wox_plugin_obsidian.wasm",
