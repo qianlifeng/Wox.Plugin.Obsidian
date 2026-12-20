@@ -1,17 +1,32 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use wox_plugin::{
     Context, CreateDirOption, DeletePathOption, DeletePathResult, FilesystemAccessMode,
     FilesystemErrorCode, FilesystemGrantKind, FilesystemPermissionRequestOption, ListDirOption,
     ListFilesystemPermissionsOption, ListFilesystemPermissionsResult, LogLevel, MovePathOption,
-    ReadFileOption, RefreshQueryParam, SetSettingEdit, SetSettingsOption, ShowToastMsgOption,
-    StatPathOption, WoxApi, WoxPreview, WoxPreviewTag, WoxPreviewType, WriteFileOption,
+    ReadCacheOption, ReadFileOption, RefreshQueryParam, SetSettingEdit, SetSettingsOption,
+    ShowToastMsgOption, StatPathOption, WoxApi, WoxPreview, WoxPreviewTag, WoxPreviewType,
+    WriteCacheOption, WriteFileOption,
 };
+
+use crate::frontmatter::{parse_utc_offset_secs, render_frontmatter_template, FrontmatterDoc};
+pub use crate::frontmatter::split_front_matter;
 
 pub const MAX_MARKDOWN_BYTES: usize = 256 * 1024;
 pub const MAX_EDITABLE_MARKDOWN_BYTES: usize = 4 * 1024 * 1024;
+const MAX_FRONTMATTER_SCAN_BYTES: usize = 8 * 1024;
 const FAVORITES_SETTING_KEY: &str = "obsidian.favorites";
+const METADATA_CACHE_KEY: &str = "frontmatter-index-v1";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NoteMetadata {
+    pub mod_time_unix: i64,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VaultFile {
@@ -49,6 +64,7 @@ pub struct ObsidianState {
     pub dirs: Vec<VaultDir>,
     pub files: Vec<VaultFile>,
     pub favorites: HashSet<String>,
+    pub metadata: HashMap<String, NoteMetadata>,
 }
 
 #[derive(Debug, Clone)]
@@ -539,6 +555,101 @@ pub fn toggle_favorite(
     is_fav
 }
 
+fn load_metadata_cache(ctx: &Context, api: &WoxApi) -> HashMap<String, NoteMetadata> {
+    let res = api.read_cache(ctx, ReadCacheOption::new(METADATA_CACHE_KEY));
+    if !res.success || !res.found || res.data.trim().is_empty() {
+        return HashMap::new();
+    }
+    serde_json::from_str::<HashMap<String, NoteMetadata>>(&res.data).unwrap_or_default()
+}
+
+fn save_metadata_cache(ctx: &Context, api: &WoxApi, metadata: &HashMap<String, NoteMetadata>) {
+    if let Ok(json) = serde_json::to_string(metadata) {
+        let _ = api.write_cache(ctx, WriteCacheOption::new(METADATA_CACHE_KEY, json));
+    }
+}
+
+fn refresh_metadata_index(
+    ctx: &Context,
+    api: &WoxApi,
+    files: &[VaultFile],
+) -> HashMap<String, NoteMetadata> {
+    let cached = load_metadata_cache(ctx, api);
+    let mut next: HashMap<String, NoteMetadata> = HashMap::new();
+    let mut changed = false;
+
+    for f in files {
+        if !is_markdown_path(&f.path) {
+            continue;
+        }
+        if let Some(entry) = cached.get(&f.path) {
+            if f.mod_time_unix > 0 && entry.mod_time_unix == f.mod_time_unix {
+                next.insert(f.path.clone(), entry.clone());
+                continue;
+            }
+        }
+        if ctx.is_canceled() {
+            if let Some(entry) = cached.get(&f.path) {
+                next.insert(f.path.clone(), entry.clone());
+            }
+            continue;
+        }
+        let read = api.read_file(
+            ctx,
+            ReadFileOption::new(&f.path).with_max_bytes(MAX_FRONTMATTER_SCAN_BYTES),
+        );
+        if read.success {
+            let (fm, _) = split_front_matter(&read.data);
+            let doc = FrontmatterDoc::parse(fm);
+            let meta = NoteMetadata {
+                mod_time_unix: f.mod_time_unix,
+                tags: doc.tags(),
+                aliases: doc.aliases(),
+            };
+            next.insert(f.path.clone(), meta);
+            changed = true;
+        } else if let Some(entry) = cached.get(&f.path) {
+            next.insert(f.path.clone(), entry.clone());
+        }
+    }
+
+    if cached.len() != next.len() {
+        changed = true;
+    }
+    if changed {
+        save_metadata_cache(ctx, api, &next);
+    }
+    next
+}
+
+pub fn update_file_metadata(
+    ctx: &Context,
+    api: &WoxApi,
+    state: &Arc<Mutex<ObsidianState>>,
+    path: &str,
+    mod_time_unix: i64,
+    doc: &FrontmatterDoc,
+) {
+    let meta = NoteMetadata {
+        mod_time_unix,
+        tags: doc.tags(),
+        aliases: doc.aliases(),
+    };
+    let snapshot = {
+        let mut guard = state.lock().unwrap();
+        let changed = guard.metadata.get(path) != Some(&meta);
+        if changed {
+            guard.metadata.insert(path.to_string(), meta);
+            Some(guard.metadata.clone())
+        } else {
+            None
+        }
+    };
+    if let Some(all) = snapshot {
+        save_metadata_cache(ctx, api, &all);
+    }
+}
+
 pub fn reindex_vaults(ctx: &Context, api: &WoxApi, state: &Arc<Mutex<ObsidianState>>) {
     let perms = api.list_filesystem_permissions(ctx, ListFilesystemPermissionsOption {});
     let vault_paths = collect_vault_directories(ctx, api, &perms);
@@ -555,6 +666,7 @@ pub fn reindex_vaults(ctx: &Context, api: &WoxApi, state: &Arc<Mutex<ObsidianSta
         scan_vault(ctx, api, vault_path, &mut dirs, &mut files);
     }
     let favorites = load_favorites(ctx, api);
+    let metadata = refresh_metadata_index(ctx, api, &files);
     let count = files.len();
     let vault_count = vaults.len();
     {
@@ -563,6 +675,7 @@ pub fn reindex_vaults(ctx: &Context, api: &WoxApi, state: &Arc<Mutex<ObsidianSta
         guard.dirs = dirs;
         guard.files = files;
         guard.favorites = favorites;
+        guard.metadata = metadata;
     }
     api.log(
         ctx,
@@ -765,12 +878,31 @@ pub fn create_markdown_file(
         }
     }
 
+    let tpl_raw = api.get_setting(ctx, "newNoteFrontmatter");
+    let tpl_offset = parse_utc_offset_secs(&api.get_setting(ctx, "templateTimezoneOffset"));
+    let now_unix = current_unix_secs();
+    let already_has_fm = {
+        let trimmed = initial_content.trim_start_matches('\u{FEFF}');
+        trimmed.starts_with("---\n") || trimmed.starts_with("---\r\n")
+    };
+
     let mut last_err = String::new();
     for filename in attempts {
         let candidate = join_path(&target_dir, &filename);
+        let content_to_write = if !already_has_fm && !tpl_raw.trim().is_empty() {
+            let prefix = render_frontmatter_template(
+                &tpl_raw,
+                strip_md_extension(&filename),
+                now_unix,
+                tpl_offset,
+            );
+            format!("{prefix}{initial_content}")
+        } else {
+            initial_content.to_string()
+        };
         let res = api.write_file(
             ctx,
-            WriteFileOption::text(&candidate, initial_content).create_only(true),
+            WriteFileOption::text(&candidate, &content_to_write).create_only(true),
         );
         if res.success {
             let final_path = if res.path.is_empty() {
@@ -790,9 +922,16 @@ pub fn create_markdown_file(
                 parent_name,
                 mod_time_unix: res.mod_time_unix,
             };
-            let mut guard = state.lock().unwrap();
-            guard.files.retain(|f| f.path != file.path);
-            guard.files.push(file.clone());
+            {
+                let mut guard = state.lock().unwrap();
+                guard.files.retain(|f| f.path != file.path);
+                guard.files.push(file.clone());
+            }
+            let (fm, _) = split_front_matter(&content_to_write);
+            if !fm.is_empty() {
+                let doc = FrontmatterDoc::parse(fm);
+                update_file_metadata(ctx, api, state, &file.path, file.mod_time_unix, &doc);
+            }
             return Ok(file);
         }
         last_err = res.err_msg;
@@ -887,7 +1026,7 @@ pub fn move_or_rename_note(
     } else {
         res.path
     };
-    let updated_favs = {
+    let (updated_favs, updated_meta) = {
         let mut guard = state.lock().unwrap();
         let existing_mtime = guard
             .files
@@ -911,12 +1050,24 @@ pub fn move_or_rename_note(
         guard.files.push(updated.clone());
         let fav_changed = guard.favorites.remove(src_path);
         if fav_changed {
-            guard.favorites.insert(final_path);
+            guard.favorites.insert(final_path.clone());
         }
-        fav_changed.then(|| guard.favorites.clone())
+        let meta_changed = if let Some(m) = guard.metadata.remove(src_path) {
+            guard.metadata.insert(final_path, m);
+            true
+        } else {
+            false
+        };
+        (
+            fav_changed.then(|| guard.favorites.clone()),
+            meta_changed.then(|| guard.metadata.clone()),
+        )
     };
     if let Some(favs) = updated_favs {
         save_favorites(ctx, api, &favs);
+    }
+    if let Some(meta) = updated_meta {
+        save_metadata_cache(ctx, api, &meta);
     }
     let guard = state.lock().unwrap();
     guard
@@ -941,16 +1092,24 @@ pub fn delete_entry(
             res.err_msg
         });
     }
-    let favs_to_save = {
+    let (favs_to_save, meta_to_save) = {
         let mut guard = state.lock().unwrap();
         guard.files.retain(|f| !is_path_within_dir(path, &f.path));
         guard.dirs.retain(|d| !is_path_within_dir(path, &d.path));
         let before = guard.favorites.len();
         guard.favorites.retain(|p| !is_path_within_dir(path, p));
-        (guard.favorites.len() != before).then(|| guard.favorites.clone())
+        let before_meta = guard.metadata.len();
+        guard.metadata.retain(|p, _| !is_path_within_dir(path, p));
+        (
+            (guard.favorites.len() != before).then(|| guard.favorites.clone()),
+            (guard.metadata.len() != before_meta).then(|| guard.metadata.clone()),
+        )
     };
     if let Some(favs) = favs_to_save {
         save_favorites(ctx, api, &favs);
+    }
+    if let Some(meta) = meta_to_save {
+        save_metadata_cache(ctx, api, &meta);
     }
     Ok(res)
 }
@@ -1030,94 +1189,12 @@ pub fn resolve_wikilink<'a>(
         .or_else(|| files.iter().find(|f| f.name.eq_ignore_ascii_case(&target_base_md)))
 }
 
-pub fn split_front_matter(raw: &str) -> (&str, &str) {
-    let Some(rest) = raw.strip_prefix("---") else {
-        return ("", raw);
-    };
-    let open_len = if rest.starts_with("\r\n") {
-        3 + 2
-    } else if rest.starts_with('\n') {
-        3 + 1
-    } else {
-        let trimmed = rest.trim_start_matches([' ', '\t']);
-        let ws_len = rest.len() - trimmed.len();
-        if trimmed.starts_with("\r\n") {
-            3 + ws_len + 2
-        } else if trimmed.starts_with('\n') {
-            3 + ws_len + 1
-        } else {
-            return ("", raw);
-        }
-    };
-
-    let after_open = &raw[open_len..];
-    let mut offset = 0usize;
-    for line in after_open.split_inclusive('\n') {
-        if line.trim() == "---" {
-            let split_at = open_len + offset + line.len();
-            return (&raw[..split_at], &raw[split_at..]);
-        }
-        offset += line.len();
-    }
-    ("", raw)
-}
-
 pub fn parse_front_matter(raw: &str) -> (Vec<WoxPreviewTag>, &str) {
-    let Some(rest) = raw.strip_prefix("---") else {
+    let (fm, body) = split_front_matter(raw);
+    if fm.is_empty() {
         return (Vec::new(), raw);
-    };
-    let rest_after_open = if let Some(s) = rest.strip_prefix("\r\n") {
-        s
-    } else if let Some(s) = rest.strip_prefix('\n') {
-        s
-    } else {
-        let trimmed = rest.trim_start_matches([' ', '\t']);
-        if let Some(s) = trimmed.strip_prefix("\r\n") {
-            s
-        } else if let Some(s) = trimmed.strip_prefix('\n') {
-            s
-        } else {
-            return (Vec::new(), raw);
-        }
-    };
-
-    let mut offset = 0usize;
-    let mut end_of_fm = None;
-    let mut body_start = None;
-    for line in rest_after_open.split_inclusive('\n') {
-        let trimmed = line.trim();
-        if trimmed == "---" {
-            end_of_fm = Some(offset);
-            body_start = Some(offset + line.len());
-            break;
-        }
-        offset += line.len();
     }
-
-    let (Some(fm_end), Some(b_start)) = (end_of_fm, body_start) else {
-        return (Vec::new(), raw);
-    };
-
-    let fm_text = &rest_after_open[..fm_end];
-    let body = &rest_after_open[b_start..];
-    let mut tags = Vec::new();
-    for line in fm_text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if let Some((k, v)) = trimmed.split_once(':') {
-            let key = k.trim();
-            let value = v.trim().trim_matches('"').trim_matches('\'');
-            if key.is_empty() || value.is_empty() || key.eq_ignore_ascii_case("title") {
-                continue;
-            }
-            tags.push(WoxPreviewTag {
-                label: value.to_string(),
-                tooltip: key.to_string(),
-            });
-        }
-    }
+    let tags = FrontmatterDoc::parse(fm).build_preview_tags(12);
     (tags, body)
 }
 
@@ -1377,16 +1454,8 @@ pub fn build_preview(
     }
 }
 
-pub fn format_mod_time(mod_time_unix: i64) -> String {
-    if mod_time_unix <= 0 {
-        return String::new();
-    }
-    // Convert Unix seconds (UTC) to YYYY-MM-DD HH:MM without external time crates.
-    let days_since_epoch = mod_time_unix.div_euclid(86_400);
-    let secs_of_day = mod_time_unix.rem_euclid(86_400);
-    let hour = secs_of_day / 3600;
-    let minute = (secs_of_day % 3600) / 60;
-
+pub fn civil_ymd_from_unix(unix_secs: i64) -> (i64, u32, u32) {
+    let days_since_epoch = unix_secs.div_euclid(86_400);
     // Howard Hinnant's civil_from_days algorithm.
     let z = days_since_epoch + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -1398,7 +1467,92 @@ pub fn format_mod_time(mod_time_unix: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = mp + if mp < 10 { 3 } else { -9 };
     let year = y + if m <= 2 { 1 } else { 0 };
-    format!("{year:04}-{m:02}-{d:02} {hour:02}:{minute:02}")
+    (year, m as u32, d as u32)
+}
+
+pub fn current_unix_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone)]
+pub struct RelativeTimeLabels {
+    pub just_now: String,
+    pub minutes_ago: String,
+    pub hours_ago: String,
+    pub days_ago: String,
+}
+
+impl RelativeTimeLabels {
+    pub fn load(ctx: &Context, api: &WoxApi) -> Self {
+        Self {
+            just_now: api.get_translation(ctx, "i18n:time_just_now"),
+            minutes_ago: api.get_translation(ctx, "i18n:time_minutes_ago"),
+            hours_ago: api.get_translation(ctx, "i18n:time_hours_ago"),
+            days_ago: api.get_translation(ctx, "i18n:time_days_ago"),
+        }
+    }
+}
+
+pub fn format_relative_mod_time(
+    mod_time_unix: i64,
+    now_unix: i64,
+    labels: &RelativeTimeLabels,
+) -> String {
+    if mod_time_unix <= 0 {
+        return String::new();
+    }
+    let (y, m, d) = civil_ymd_from_unix(mod_time_unix);
+    if now_unix <= 0 {
+        return format!("{y:04}-{m:02}-{d:02}");
+    }
+    let diff = now_unix - mod_time_unix;
+    if diff >= 0 {
+        if diff < 60 {
+            return labels.just_now.clone();
+        }
+        if diff < 3_600 {
+            return labels.minutes_ago.replace("%d", &(diff / 60).to_string());
+        }
+        if diff < 86_400 {
+            return labels.hours_ago.replace("%d", &(diff / 3_600).to_string());
+        }
+        if diff < 7 * 86_400 {
+            return labels.days_ago.replace("%d", &(diff / 86_400).to_string());
+        }
+    }
+    let (now_y, _, _) = civil_ymd_from_unix(now_unix);
+    if y == now_y {
+        format!("{m:02}-{d:02}")
+    } else {
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeBucket {
+    Today,
+    Past7Days,
+    Past30Days,
+    Earlier,
+}
+
+pub fn time_bucket(mod_time_unix: i64, now_unix: i64) -> Option<TimeBucket> {
+    if now_unix <= 0 || mod_time_unix <= 0 {
+        return None;
+    }
+    let diff = now_unix - mod_time_unix;
+    if diff < 86_400 {
+        Some(TimeBucket::Today)
+    } else if diff < 7 * 86_400 {
+        Some(TimeBucket::Past7Days)
+    } else if diff < 30 * 86_400 {
+        Some(TimeBucket::Past30Days)
+    } else {
+        Some(TimeBucket::Earlier)
+    }
 }
 
 #[cfg(test)]
@@ -1440,14 +1594,15 @@ mod tests {
     #[test]
     fn parses_front_matter_and_rewrites_embeds() {
         let files = vec![sample_file("vault", "assets/diagram.png")];
-        let md = "---\ntitle: Ignored\ntags: design\nstatus: \"draft\"\n---\n\n![[diagram.png|Architecture]]\n\n![local](img/local.png)\n![web](https://example.com/a.png)\n";
+        let md = "---\ntitle: Ignored\n创建时间: 2023-05-31 17:05:16\ntags:\n  - design\n  - rust\nstatus: \"draft\"\n---\n\n![[diagram.png|Architecture]]\n\n![local](img/local.png)\n![web](https://example.com/a.png)\n";
         let preview = transform_markdown_preview(md, "/vault/notes", &files);
         assert_eq!(preview.preview_type, WoxPreviewType::Markdown);
-        assert_eq!(preview.preview_tags.len(), 2);
+        assert_eq!(preview.preview_tags.len(), 4);
         assert_eq!(preview.preview_tags[0].tooltip, "tags");
-        assert_eq!(preview.preview_tags[0].label, "design");
-        assert_eq!(preview.preview_tags[1].tooltip, "status");
-        assert_eq!(preview.preview_tags[1].label, "draft");
+        assert_eq!(preview.preview_tags[0].label, "#design");
+        assert_eq!(preview.preview_tags[1].label, "#rust");
+        assert_eq!(preview.preview_tags[2].label, "创建时间: 2023-05-31 17:05:16");
+        assert_eq!(preview.preview_tags[3].label, "status: draft");
         assert!(preview
             .preview_data
             .contains("![Architecture](file:///vault/assets/diagram.png)"));
@@ -1596,5 +1751,61 @@ mod tests {
         let (fm3, body3) = split_front_matter(plain);
         assert_eq!(fm3, "");
         assert_eq!(body3, plain);
+    }
+
+    #[test]
+    fn formats_relative_mod_time_and_buckets() {
+        let labels = RelativeTimeLabels {
+            just_now: "Just now".to_string(),
+            minutes_ago: "%dm ago".to_string(),
+            hours_ago: "%dh ago".to_string(),
+            days_ago: "%dd ago".to_string(),
+        };
+        // 2026-12-20 06:00:00 UTC
+        let now = 1_797_746_400;
+        assert_eq!(civil_ymd_from_unix(now), (2026, 12, 20));
+
+        assert_eq!(format_relative_mod_time(0, now, &labels), "");
+        assert_eq!(format_relative_mod_time(-5, now, &labels), "");
+        assert_eq!(format_relative_mod_time(now, 0, &labels), "2026-12-20");
+        assert_eq!(format_relative_mod_time(now - 30, now, &labels), "Just now");
+        assert_eq!(format_relative_mod_time(now - 300, now, &labels), "5m ago");
+        assert_eq!(
+            format_relative_mod_time(now - 7_200, now, &labels),
+            "2h ago"
+        );
+        assert_eq!(
+            format_relative_mod_time(now - 4 * 86_400, now, &labels),
+            "4d ago"
+        );
+        // Same year, older than 7 days -> MM-DD
+        assert_eq!(
+            format_relative_mod_time(now - 10 * 86_400, now, &labels),
+            "12-10"
+        );
+        // Previous year -> YYYY-MM-DD
+        assert_eq!(
+            format_relative_mod_time(now - 365 * 86_400, now, &labels),
+            "2025-12-20"
+        );
+        // Slight future clock skew falls back to MM-DD
+        assert_eq!(format_relative_mod_time(now + 120, now, &labels), "12-20");
+
+        assert_eq!(time_bucket(0, now), None);
+        assert_eq!(time_bucket(now, 0), None);
+        assert_eq!(time_bucket(now + 60, now), Some(TimeBucket::Today));
+        assert_eq!(time_bucket(now - 3_600, now), Some(TimeBucket::Today));
+        assert_eq!(
+            time_bucket(now - 3 * 86_400, now),
+            Some(TimeBucket::Past7Days)
+        );
+        assert_eq!(
+            time_bucket(now - 15 * 86_400, now),
+            Some(TimeBucket::Past30Days)
+        );
+        assert_eq!(
+            time_bucket(now - 45 * 86_400, now),
+            Some(TimeBucket::Earlier)
+        );
     }
 }

@@ -6,7 +6,7 @@
   "Name": "i18n:plugin_name",
   "Description": "i18n:plugin_description",
   "Author": "qianlifeng",
-  "Version": "1.2.0",
+  "Version": "1.3.0",
   "MinWoxVersion": "2.5.3",
   "Runtime": "WASM",
   "Website": "https://github.com/qianlifeng/Wox.Plugin.Obsidian",
@@ -74,6 +74,25 @@
           }
         }
       ]
+    },
+    {
+      "Id": "favorite-notes",
+      "Name": "i18n:widget_favorite_notes_name",
+      "Description": "i18n:widget_favorite_notes_description",
+      "Template": "list",
+      "Title": "i18n:widget_favorite_notes_name",
+      "TitleIcon": "relative:images/app.png",
+      "SettingDefinitions": [
+        {
+          "Type": "textbox",
+          "Value": {
+            "Key": "vault",
+            "Label": "i18n:widget_vault_label",
+            "Tooltip": "i18n:widget_vault_tooltip",
+            "DefaultValue": ""
+          }
+        }
+      ]
     }
   ],
   "I18n": {
@@ -94,6 +113,10 @@
       "default_view_mode_tooltip": "Initial editor mode when opening a Markdown note in Wox",
       "view_mode_source": "Markdown Source",
       "view_mode_rich": "Rich Text",
+      "new_note_frontmatter": "New Note Frontmatter Template",
+      "new_note_frontmatter_tooltip": "Optional YAML frontmatter added to newly created notes. Supports {{title}}, {{date}}, {{time}}, and {{datetime}}.",
+      "template_timezone_offset": "Template UTC Offset",
+      "template_timezone_offset_tooltip": "Timezone offset used for {{date}}/{{datetime}} in templates (e.g. +8, -5, +08:00). Defaults to UTC if empty.",
       "setup_title": "Auto-detect Obsidian Vaults",
       "setup_subtitle": "Grant read access to Obsidian config to discover vaults automatically, or add folders in Settings",
       "setup_action": "Detect Vaults",
@@ -113,6 +136,26 @@
       "no_results_subtitle": "No notes matching \"%s\"",
       "group_favorites": "Favorites",
       "group_recent": "Recent Notes",
+      "group_today": "Today",
+      "group_this_week": "Past 7 Days",
+      "group_this_month": "Past 30 Days",
+      "group_earlier": "Earlier",
+      "group_notes": "Notes",
+      "group_tag_matches": "Tag & Alias Matches",
+      "group_folder_matches": "Matching Folders",
+      "group_actions": "Actions",
+      "time_just_now": "Just now",
+      "time_minutes_ago": "%dm ago",
+      "time_hours_ago": "%dh ago",
+      "time_days_ago": "%dd ago",
+      "refinement_folder": "Folder",
+      "refinement_folder_all": "All",
+      "refinement_tag": "Tag",
+      "refinement_tag_all": "All",
+      "refinement_group": "Group",
+      "refinement_group_time": "By Time",
+      "refinement_group_folder": "By Folder",
+      "refinement_favorites": "Favorites",
       "open_in_editor": "Open in Editor Window",
       "open_note": "Open in Obsidian",
       "open_containing_folder": "Open Containing Folder",
@@ -142,6 +185,7 @@
       "editor_new_subfolder": "New subfolder",
       "editor_new_note_here": "New note here",
       "editor_rename_note": "Rename note",
+      "editor_rename_confirm": "Rename",
       "editor_toggle_groups": "Expand or collapse all folders",
       "editor_menu": "More actions",
       "editor_view_markdown": "View Markdown source",
@@ -161,6 +205,23 @@
       "editor_new_folder_placeholder": "Folder name",
       "editor_rename_placeholder": "New note name",
       "editor_delete_folder": "Move Folder to Trash",
+      "editor_properties": "Properties",
+      "editor_add_property": "Add property",
+      "editor_delete_property": "Delete property",
+      "editor_edit_property": "Edit property",
+      "editor_prop_key_placeholder": "Property name",
+      "editor_prop_val_placeholder": "Value",
+      "editor_prop_list_placeholder": "Add item…",
+      "editor_prop_add_confirm": "Add",
+      "editor_prop_save": "Save",
+      "editor_prop_empty": "Empty",
+      "editor_prop_complex": "Complex YAML (edit in Source mode)",
+      "editor_prop_source_btn": "Source",
+      "editor_prop_type_text": "Text",
+      "editor_prop_type_list": "List",
+      "editor_prop_type_bool": "Checkbox",
+      "editor_prop_duplicate_key": "Property “%s” already exists",
+      "editor_toggle_properties": "Toggle properties panel",
       "confirm_trash_note_title": "Move “%s” to Trash?",
       "confirm_trash_note_message": "This Markdown note will be moved to the system Trash.",
       "confirm_trash_folder_title": "Move folder “%s” to Trash?",
@@ -175,6 +236,10 @@
       "widget_empty_no_vaults_subtitle": "Detect Obsidian vaults or add folders in Settings",
       "widget_empty_no_notes": "No recent notes",
       "widget_empty_no_notes_subtitle": "Create or edit Markdown notes in your vault",
+      "widget_favorite_notes_name": "Favorite Obsidian Notes",
+      "widget_favorite_notes_description": "Show your favorited Markdown notes from your Obsidian vaults",
+      "widget_empty_no_favorites": "No favorite notes",
+      "widget_empty_no_favorites_subtitle": "Add notes to Favorites from Obsidian search actions to pin them here",
       "widget_open_note": "Open {title}"
     },
     "zh_CN": {
@@ -194,6 +259,10 @@
       "default_view_mode_tooltip": "在 Wox 编辑窗口打开 Markdown 笔记时的初始视图模式",
       "view_mode_source": "Markdown 源码",
       "view_mode_rich": "富文本",
+      "new_note_frontmatter": "新建笔记 Frontmatter 模板",
+      "new_note_frontmatter_tooltip": "可选：新建笔记时自动插入的 YAML 属性头，支持 {{title}}、{{date}}、{{time}}、{{datetime}} 占位符。",
+      "template_timezone_offset": "模板时区偏移 (UTC)",
+      "template_timezone_offset_tooltip": "用于模板中 {{date}}/{{datetime}} 的时区偏移（例如 +8、-5、+08:00），留空默认为 UTC。",
       "setup_title": "自动检测 Obsidian 笔记库",
       "setup_subtitle": "授权读取 Obsidian 配置文件以自动发现笔记库，或在插件设置中手动添加目录",
       "setup_action": "检测笔记库",
@@ -213,6 +282,26 @@
       "no_results_subtitle": "没有匹配 \"%s\" 的笔记",
       "group_favorites": "收藏",
       "group_recent": "最近笔记",
+      "group_today": "今天",
+      "group_this_week": "最近 7 天",
+      "group_this_month": "最近 30 天",
+      "group_earlier": "更早",
+      "group_notes": "笔记",
+      "group_tag_matches": "标签与别名匹配",
+      "group_folder_matches": "目录匹配",
+      "group_actions": "操作",
+      "time_just_now": "刚刚",
+      "time_minutes_ago": "%d 分钟前",
+      "time_hours_ago": "%d 小时前",
+      "time_days_ago": "%d 天前",
+      "refinement_folder": "目录",
+      "refinement_folder_all": "全部",
+      "refinement_tag": "标签",
+      "refinement_tag_all": "全部",
+      "refinement_group": "分组",
+      "refinement_group_time": "按时间",
+      "refinement_group_folder": "按目录",
+      "refinement_favorites": "仅看收藏",
       "open_in_editor": "在编辑窗口中打开",
       "open_note": "在 Obsidian 中打开",
       "open_containing_folder": "打开所在文件夹",
@@ -242,6 +331,7 @@
       "editor_new_subfolder": "新建子文件夹",
       "editor_new_note_here": "在此新建笔记",
       "editor_rename_note": "重命名笔记",
+      "editor_rename_confirm": "重命名",
       "editor_toggle_groups": "展开或折叠所有文件夹",
       "editor_menu": "更多操作",
       "editor_view_markdown": "查看 Markdown 源码",
@@ -261,6 +351,23 @@
       "editor_new_folder_placeholder": "文件夹名称",
       "editor_rename_placeholder": "新笔记名称",
       "editor_delete_folder": "将文件夹移到废纸篓",
+      "editor_properties": "属性",
+      "editor_add_property": "添加属性",
+      "editor_delete_property": "删除属性",
+      "editor_edit_property": "编辑属性",
+      "editor_prop_key_placeholder": "属性名",
+      "editor_prop_val_placeholder": "属性值",
+      "editor_prop_list_placeholder": "添加项…",
+      "editor_prop_add_confirm": "添加",
+      "editor_prop_save": "保存",
+      "editor_prop_empty": "空",
+      "editor_prop_complex": "复杂 YAML 结构（请在源码模式编辑）",
+      "editor_prop_source_btn": "源码",
+      "editor_prop_type_text": "文本",
+      "editor_prop_type_list": "列表",
+      "editor_prop_type_bool": "复选框",
+      "editor_prop_duplicate_key": "属性“%s”已存在",
+      "editor_toggle_properties": "展开或折叠属性面板",
       "confirm_trash_note_title": "将“%s”移到废纸篓？",
       "confirm_trash_note_message": "这篇 Markdown 笔记将被移动到系统废纸篓。",
       "confirm_trash_folder_title": "将文件夹“%s”移到废纸篓？",
@@ -275,6 +382,10 @@
       "widget_empty_no_vaults_subtitle": "自动检测笔记库或在插件设置中添加目录",
       "widget_empty_no_notes": "暂无最近笔记",
       "widget_empty_no_notes_subtitle": "在笔记库中创建或编辑 Markdown 笔记后会显示在这里",
+      "widget_favorite_notes_name": "Obsidian 收藏笔记",
+      "widget_favorite_notes_description": "显示 Obsidian 笔记库中已收藏的 Markdown 笔记",
+      "widget_empty_no_favorites": "暂无收藏笔记",
+      "widget_empty_no_favorites_subtitle": "在 Obsidian 搜索结果的操作菜单中添加到收藏后会显示在这里",
       "widget_open_note": "打开 {title}"
     }
   },
@@ -339,6 +450,33 @@
             "Value": "source"
           }
         ]
+      }
+    },
+    {
+      "Type": "textbox",
+      "IsPlatformSpecific": false,
+      "Value": {
+        "Key": "newNoteFrontmatter",
+        "Label": "i18n:new_note_frontmatter",
+        "Tooltip": "i18n:new_note_frontmatter_tooltip",
+        "DefaultValue": "",
+        "MaxLines": 6,
+        "Style": {
+          "Width": 420
+        }
+      }
+    },
+    {
+      "Type": "textbox",
+      "IsPlatformSpecific": true,
+      "Value": {
+        "Key": "templateTimezoneOffset",
+        "Label": "i18n:template_timezone_offset",
+        "Tooltip": "i18n:template_timezone_offset_tooltip",
+        "DefaultValue": "",
+        "Style": {
+          "Width": 160
+        }
       }
     }
   ]

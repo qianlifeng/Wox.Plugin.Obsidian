@@ -25,7 +25,7 @@ build:
 	mkdir -p $(DIST_DIR)/images
 	cp $(WASM_OUT) $(DIST_DIR)/wox_plugin_obsidian.wasm
 	cp plugin.json $(DIST_DIR)/plugin.json
-	cp images/* $(DIST_DIR)/images/
+	cp images/app.png $(DIST_DIR)/images/
 
 package: build
 	rm -f wox.plugin.$(PLUGIN_NAME).wox
