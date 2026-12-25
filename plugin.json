@@ -11,7 +11,7 @@
   "Runtime": "WASM",
   "Website": "https://github.com/qianlifeng/Wox.Plugin.Obsidian",
   "Entry": "wox_plugin_obsidian.wasm",
-  "Icon": "relative:images/app.png",
+  "Icon": "relative:images/app.svg",
   "SupportedOS": [
     "windows",
     "darwin",
@@ -62,7 +62,7 @@
       "Description": "i18n:widget_recent_notes_description",
       "Template": "list",
       "Title": "i18n:widget_recent_notes_name",
-      "TitleIcon": "relative:images/app.png",
+      "TitleIcon": "relative:images/app.svg",
       "SettingDefinitions": [
         {
           "Type": "textbox",
@@ -81,7 +81,7 @@
       "Description": "i18n:widget_favorite_notes_description",
       "Template": "list",
       "Title": "i18n:widget_favorite_notes_name",
-      "TitleIcon": "relative:images/app.png",
+      "TitleIcon": "relative:images/app.svg",
       "SettingDefinitions": [
         {
           "Type": "textbox",

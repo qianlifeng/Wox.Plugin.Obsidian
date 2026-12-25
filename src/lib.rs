@@ -54,7 +54,7 @@ pub struct ObsidianPlugin {
 }
 
 fn app_icon() -> WoxImage {
-    WoxImage::relative_path("images/app.png")
+    WoxImage::relative_path("images/app.svg")
 }
 
 fn default_layout() -> QueryLayout {
