@@ -6,7 +6,7 @@
   "Name": "i18n:plugin_name",
   "Description": "i18n:plugin_description",
   "Author": "qianlifeng",
-  "Version": "1.3.0",
+  "Version": "1.3.1",
   "MinWoxVersion": "2.5.3",
   "Runtime": "WASM",
   "Website": "https://github.com/qianlifeng/Wox.Plugin.Obsidian",
